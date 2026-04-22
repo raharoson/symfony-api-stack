@@ -1,0 +1,53 @@
+# =============================================================================
+# docker-compose.override.yml — Surcharges DEV uniquement
+#
+# Chargé automatiquement par `docker compose up` en local.
+# NE PAS committer avec des secrets. NE PAS déployer en prod.
+#
+# Différences par rapport à la prod :
+#   - opcache.validate_timestamps=1 (voir les changements sans rebuild)
+#   - Xdebug activé
+#   - Volume bind sur tout le code (hot-reload)
+#   - Ports exposés sur localhost uniquement
+# =============================================================================
+
+services:
+
+  php:
+    build:
+      target: builder          # Utilise le stage builder (avec Composer, outils)
+    environment:
+      APP_ENV: dev
+      APP_DEBUG: "1"
+      # Xdebug (décommenter et adapter l'IP host si besoin)
+      # XDEBUG_MODE: debug
+      # XDEBUG_CONFIG: "client_host=host.docker.internal client_port=9003"
+    volumes:
+      - ./:/var/www/html        # Hot-reload : le code est monté directement
+      - php_var:/var/www/html/var
+      # php.ini dev : validate_timestamps=1 pour voir les changements
+      - ./docker/php/php.dev.ini:/usr/local/etc/php/conf.d/app-dev.ini:ro
+
+  consumer:
+    build:
+      target: builder
+    environment:
+      APP_ENV: dev
+      APP_DEBUG: "1"
+    command: ["php", "bin/console", "messenger:consume", "async", "--time-limit=3600", "-vv"]
+
+  # Expose la DB directement en dev pour se connecter avec un client SQL
+  postgres:
+    ports:
+      - "5432:5432"
+
+  # UI RabbitMQ accessible sur http://localhost:15672
+  rabbitmq:
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  # Redis accessible depuis l'hôte (RedisInsight, etc.)
+  redis:
+    ports:
+      - "6379:6379"

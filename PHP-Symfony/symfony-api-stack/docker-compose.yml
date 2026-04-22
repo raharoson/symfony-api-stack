@@ -1,0 +1,171 @@
+# =============================================================================
+# docker-compose.yml — Stack production
+# Symfony 7 / API Platform / Nginx / PostgreSQL / Redis / RabbitMQ
+#
+# Usage :
+#   cp .env.docker .env
+#   docker compose up -d
+# =============================================================================
+
+services:
+
+  # ── PHP-FPM (Symfony 7 / API Platform 3) ─────────────────────────────────
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: prod         # stage final allégé (pas le stage builder)
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_php
+    restart: unless-stopped
+    environment:
+      APP_ENV:       ${APP_ENV:-prod}
+      APP_SECRET:    ${APP_SECRET}
+      DATABASE_URL:  postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?serverVersion=16&charset=utf8
+      REDIS_URL:     redis://redis:6379
+      MESSENGER_TRANSPORT_DSN: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/messages
+    volumes:
+      # Bind mount du code source (dev : overridé pour hot-reload, prod : absent)
+      - ./:/var/www/html
+      # var/ séparé pour ne pas polluer le volume bind avec les logs/cache
+      - php_var:/var/www/html/var
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - app_network
+
+  # ── Nginx ─────────────────────────────────────────────────────────────────
+  nginx:
+    image: nginx:stable-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      # Décommenter pour HTTPS :
+      # - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # Nécessaire pour que Nginx serve les assets statiques (public/)
+      - ./public:/var/www/html/public:ro
+    depends_on:
+      - php
+    networks:
+      - app_network
+
+  # ── PostgreSQL 16 ─────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB}
+      POSTGRES_USER:     ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - app_network
+
+  # ── Redis 7 ───────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app_network
+
+  # ── RabbitMQ 3 (avec management UI) ──────────────────────────────────────
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+      # Persistance des définitions (exchanges, queues) entre redémarrages
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "${RABBITMQ_AMQP_PORT:-5672}:5672"    # AMQP (application)
+      - "${RABBITMQ_UI_PORT:-15672}:15672"     # Management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_port_connectivity"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s   # RabbitMQ est lent à démarrer
+    networks:
+      - app_network
+
+  # ── Messenger Consumer (Symfony) ──────────────────────────────────────────
+  # Même image que php, mais override de la commande CMD.
+  # --time-limit=3600 : le worker se relance toutes les heures (évite les fuites mémoire)
+  consumer:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+      target: prod
+    container_name: ${COMPOSE_PROJECT_NAME:-app}_consumer
+    restart: unless-stopped   # Redémarre automatiquement après --time-limit
+    command: ["php", "bin/console", "messenger:consume", "async", "--time-limit=3600", "-vv"]
+    environment:
+      APP_ENV:      ${APP_ENV:-prod}
+      APP_SECRET:   ${APP_SECRET}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?serverVersion=16&charset=utf8
+      REDIS_URL:    redis://redis:6379
+      MESSENGER_TRANSPORT_DSN: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f/messages
+    volumes:
+      - ./:/var/www/html
+      - php_var:/var/www/html/var
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      php:
+        condition: service_started
+    networks:
+      - app_network
+
+# ── Volumes persistants nommés ────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  rabbitmq_data:
+    driver: local
+  php_var:
+    driver: local
+
+# ── Réseau dédié ──────────────────────────────────────────────────────────────
+networks:
+  app_network:
+    driver: bridge
