@@ -17,9 +17,14 @@ Toutes les commandes passent par `make`. Lancer `make help` pour la liste compl�
 ```bash
 make init              # Premier démarrage : build → up → migrate → cache:clear
 make up                # Démarrer tous les services (background)
+make up-logs           # Démarrer la stack et afficher les logs (foreground)
 make down              # Arrêter les containers (données conservées)
 make down-v            # Arrêt + suppression des volumes (reset total)
+make build             # Reconstruire les images sans cache
+make ps                # État des containers
 make bash              # Shell dans le container PHP
+make bash-postgres     # psql dans le container PostgreSQL
+make bash-redis        # redis-cli dans le container Redis
 make console CMD="..." # Exécuter n'importe quelle commande bin/console
 ```
 
@@ -33,10 +38,14 @@ make fixtures          # Charger les fixtures (reset BDD)
 
 **Tests & qualité :**
 ```bash
-make test              # Suite PHPUnit
+make test              # Suite PHPUnit complète
 make test-coverage     # Rapport HTML de couverture → var/coverage/
-make lint              # php-cs-fixer
-make analyse           # PHPStan
+make lint              # php-cs-fixer (--dry-run --diff)
+make analyse           # PHPStan niveau 8
+
+# Lancer un seul test ou répertoire :
+make console CMD="php bin/phpunit tests/EarthquakeContext/Domain/MagnitudeTest.php"
+make console CMD="php bin/phpunit tests/EarthquakeContext/ --testdox"
 ```
 
 **Messenger :**
@@ -50,6 +59,8 @@ make messenger-stats   # Statistiques des queues
 make logs              # Tous les services
 make logs-php          # PHP-FPM uniquement
 make logs-consumer     # Consumer Messenger uniquement
+make logs-nginx        # Nginx
+make logs-rabbitmq     # RabbitMQ
 ```
 
 ### Services Docker
@@ -66,6 +77,14 @@ make logs-consumer     # Consumer Messenger uniquement
 `docker-compose.yml` = config production. `docker-compose.override.yml` = surcharges dev (bind-mount, ports exposés, `APP_DEBUG=1`).
 
 Variables d'environnement : copier `.env.docker` vers `.env` (`make init` le fait automatiquement). Ne jamais committer `.env` avec de vrais secrets.
+
+---
+
+## État d'implémentation
+
+Le dépôt est bootstrappé (Symfony 7 + API Platform 3 installés, Docker fonctionnel, Messenger configuré). L'architecture DDD/Hexagonale n'est **pas encore commencée** : `src/` contient encore la structure Symfony par défaut. L'implémentation doit suivre l'ordre défini en fin de fichier.
+
+**Namespace racine :** `App\` (PSR-4, `src/`). Les bounded contexts seront `App\EarthquakeContext\`, `App\AlertContext\`, `App\StatContext\`, `App\Shared\`.
 
 ---
 
@@ -221,6 +240,16 @@ published_at   TIMESTAMPTZ NULL
 
 INDEX : (status, created_at) WHERE status = 'pending'
 ```
+
+### Buses Messenger (déjà configurés dans `config/packages/messenger.yaml`)
+
+| Bus | Nom Symfony | Middleware |
+|-----|-------------|------------|
+| CommandBus | `command.bus` | `doctrine_transaction` (wrapping automatique) |
+| QueryBus | `query.bus` | aucun |
+| EventBus | `event.bus` | `allow_no_handlers: true` |
+
+Transport `failed` : `doctrine://default?queue_name=failed` (Doctrine, pas RabbitMQ).
 
 ### Relay (ProcessOutboxHandler)
 

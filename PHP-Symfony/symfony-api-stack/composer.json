@@ -15,6 +15,7 @@
         "doctrine/orm": "^3.3",
         "nelmio/cors-bundle": "^2.5",
         "symfony/amqp-messenger": "7.*",
+        "symfony/asset": "7.*",
         "symfony/console": "7.*",
         "symfony/dotenv": "7.*",
         "symfony/flex": "^2",
@@ -25,6 +26,7 @@
         "symfony/runtime": "7.*",
         "symfony/security-bundle": "7.*",
         "symfony/serializer": "7.*",
+        "symfony/twig-bundle": "7.*",
         "symfony/uid": "7.*",
         "symfony/validator": "7.*",
         "symfony/yaml": "7.*"
@@ -34,7 +36,9 @@
         "phpunit/phpunit": "^11",
         "symfony/browser-kit": "7.*",
         "symfony/maker-bundle": "^1.61",
-        "symfony/phpunit-bridge": "7.*"
+        "symfony/phpunit-bridge": "7.*",
+        "symfony/stopwatch": "7.*",
+        "symfony/web-profiler-bundle": "7.*"
     },
     "config": {
         "allow-plugins": {

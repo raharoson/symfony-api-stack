@@ -19,9 +19,8 @@ services:
     environment:
       APP_ENV: dev
       APP_DEBUG: "1"
-      # Xdebug (décommenter et adapter l'IP host si besoin)
-      # XDEBUG_MODE: debug
-      # XDEBUG_CONFIG: "client_host=host.docker.internal client_port=9003"
+      XDEBUG_MODE: debug
+      XDEBUG_CONFIG: "client_host=host.docker.internal client_port=9003"
     volumes:
       - ./:/var/www/html        # Hot-reload : le code est monté directement
       - php_var:/var/www/html/var

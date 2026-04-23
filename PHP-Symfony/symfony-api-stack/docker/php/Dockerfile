@@ -21,6 +21,7 @@ RUN apk add --no-cache \
     libzip-dev \
     oniguruma-dev \
     rabbitmq-c-dev \
+    linux-headers \
     autoconf \
     g++ \
     make
@@ -33,8 +34,10 @@ RUN docker-php-ext-install \
         bcmath \
         zip \
         opcache \
-    && pecl install redis amqp \
-    && docker-php-ext-enable redis amqp
+    && pecl install redis \
+    && pecl install amqp \
+    && pecl install xdebug \
+    && docker-php-ext-enable redis amqp xdebug
 
 # Composer (copié depuis l'image officielle)
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
