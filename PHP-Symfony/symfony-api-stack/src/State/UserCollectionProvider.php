@@ -23,13 +23,17 @@ readonly class UserCollectionProvider implements ProviderInterface
 
         $offset = (int) (($page - 1) * $itemsPerPage);
         $limit  = (int) $itemsPerPage;
+        $email  = $context['filters']['email'] ?? null;
 
-        $items = array_map(
-            static fn ($entity) => User::fromEntity($entity),
-            $this->repository->findBy([], [], $limit, $offset)
-        );
+        if ($email !== null) {
+            $entities = $this->repository->findByEmailLike($email, $limit, $offset);
+            $total    = $this->repository->countByEmailLike($email);
+        } else {
+            $entities = $this->repository->findBy([], [], $limit, $offset);
+            $total    = $this->repository->count([]);
+        }
 
-        $total = $this->repository->count([]);
+        $items = array_map(static fn ($entity) => User::fromEntity($entity), $entities);
 
         return new TraversablePaginator(
             new \ArrayIterator($items),
